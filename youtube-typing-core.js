@@ -111,7 +111,7 @@
       if (!this.cue) this.selectAt(time);
       if (!this.cue) return {};
       if (time < this.cue.end) return {};
-      if (this.result !== "complete") {
+      if (this.result !== "complete" && this.result !== "skipped") {
         this.hold = "boundary";
         this.resume = playing;
         return { pause: true, seek: this.cue.end };
@@ -127,7 +127,7 @@
     }
 
     type(value, playing) {
-      if (!this.cue || this.result === "complete") return {};
+      if (!this.cue || this.result === "complete" || this.result === "skipped") return {};
       this.typed = value;
       this.result = compare(value, this.cue.text, this.accentMode);
       if (this.result === "wrong") {
@@ -145,6 +145,19 @@
       }
       return {};
     }
+
+    manualPlay(time) {
+      if (!this.hold) return;
+      if (this.hold === "boundary") {
+        this.reset(Math.max(time, this.cue.end));
+      } else {
+        this.result = "skipped";
+        this.hold = null;
+        this.resume = false;
+      }
+    }
+
+    manualPause() { this.resume = false; }
 
     replay() {
       if (!this.cue) return {};

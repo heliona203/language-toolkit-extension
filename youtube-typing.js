@@ -128,6 +128,8 @@
       this.accentMode = accentMode;
       this.session = null;
       this.internalSeek = null;
+      this.internalPause = false;
+      this.internalPlay = false;
       this.composing = false;
       this.revealed = false;
       this.wasAd = isAd();
@@ -141,9 +143,21 @@
       this.abort = new AbortController();
       this.buildPanel(anchor);
       const signal = this.abort.signal;
-      for (const name of ["timeupdate", "play", "pause", "ratechange", "ended"]) {
+      for (const name of ["timeupdate", "ratechange", "ended"]) {
         video.addEventListener(name, () => this.tick(), { signal });
       }
+      video.addEventListener("play", () => {
+        const internal = this.internalPlay;
+        this.internalPlay = false;
+        if (!internal && !isAd()) this.session?.manualPlay(video.currentTime);
+        this.tick();
+      }, { signal });
+      video.addEventListener("pause", () => {
+        const internal = this.internalPause;
+        this.internalPause = false;
+        if (!internal && !isAd()) this.session?.manualPause();
+        this.tick();
+      }, { signal });
       video.addEventListener("seeked", () => {
         if (isAd() || !this.session) return;
         const internal = this.internalSeek != null && Math.abs(video.currentTime - this.internalSeek) < 0.15;
@@ -390,13 +404,18 @@
 
     apply(effect) {
       if (isAd()) return;
-      if (effect.pause && !this.video.paused) this.video.pause();
+      if (effect.pause && !this.video.paused) {
+        this.internalPause = true;
+        this.video.pause();
+      }
       if (Number.isFinite(effect.seek) && Math.abs(this.video.currentTime - effect.seek) > 0.015) {
         this.internalSeek = effect.seek;
         this.video.currentTime = effect.seek;
       }
       if (effect.play && !this.video.ended && this.video.paused) {
+        this.internalPlay = true;
         this.video.play().catch(() => {
+          this.internalPlay = false;
           // Browser autoplay restrictions: let the user use the player.
           if (this.panel.isConnected) this.status.textContent = "Press Play to continue.";
         });
@@ -404,7 +423,8 @@
                  effect.seek < this.video.duration) {
         // Replay after the last caption of a video; seeking away from the end
         // may not clear the ended flag until the seek completes.
-        this.video.play().catch(() => {});
+        this.internalPlay = true;
+        this.video.play().catch(() => { this.internalPlay = false; });
       }
     }
 
@@ -418,7 +438,7 @@
         this.revealed = false;
         this.composing = false;
       }
-      this.input.readOnly = !cue || ad || session.result === "complete";
+      this.input.readOnly = !cue || ad || ["complete", "skipped"].includes(session.result);
       this.input.classList.toggle("lt-yt-wrong", session?.result === "wrong");
       this.input.classList.toggle("lt-yt-correct", session?.result === "complete");
       this.input.setAttribute("aria-invalid", String(session?.result === "wrong"));
@@ -441,9 +461,10 @@
       else if (!cue) message = session.next >= session.cues.length ? "All available captions finished." : "Waiting for the next caption…";
       else {
         const line = "Line " + (session.index + 1) + " / " + session.cues.length + " · ";
-        if (session.result === "wrong") message = line + "Mismatch — replay with Alt+R or correct the text.";
+        if (session.result === "wrong") message = line + "Mismatch — replay with Alt+R, correct the text, or press Play to skip.";
         else if (session.hold === "error") message = line + "Paused after mismatch — replay or finish this line.";
-        else if (session.hold === "boundary") message = line + "Paused at end of line — finish typing to continue.";
+        else if (session.hold === "boundary") message = line + "Paused at end of line — finish typing or press Play to skip.";
+        else if (session.result === "skipped") message = line + "Skipped — waiting for the next caption.";
         else if (session.result === "complete") message = line + "Correct — waiting for the next caption.";
         else message = line + (this.video.paused ? "Paused · type or press Play." : "Keep typing at the current playback speed.");
       }
