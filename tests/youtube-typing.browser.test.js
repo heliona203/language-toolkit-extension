@@ -70,6 +70,16 @@ test("native UI holds an unfinished line, corrects a mismatch, and replays at th
     const input = panel.locator("textarea");
     const status = panel.locator(".lt-yt-status");
     assert.match(await panel.locator(".lt-yt-source").textContent(), /Native timed captions/);
+    const player = page.locator("#movie_player");
+    const videoBox = await player.boundingBox();
+    const panelBox = await panel.boundingBox();
+    const viewport = page.viewportSize();
+    assert.ok(videoBox.y >= 0 && videoBox.y + videoBox.height <= panelBox.y + 1);
+    assert.ok(panelBox.y + panelBox.height <= viewport.height + 1);
+    await panel.getByRole("button", { name: "Show full page" }).click();
+    assert.equal(await page.locator("html.lt-yt-practice").count(), 0);
+    await panel.getByRole("button", { name: "Compact view" }).click();
+    assert.equal(await page.locator("html.lt-yt-practice").count(), 1);
     assert.equal(await page.locator("#ytp-caption-window-container").evaluate(el => getComputedStyle(el).visibility), "hidden");
     await input.fill("Bonjour");
     await page.evaluate(() => window.advance(3.2));
@@ -119,6 +129,7 @@ test("native UI holds an unfinished line, corrects a mismatch, and replays at th
       document.dispatchEvent(new Event("yt-navigate-start"));
     });
     assert.equal(await panel.count(), 0);
+    assert.equal(await page.locator("html.lt-yt-practice").count(), 0);
     assert.equal(await page.locator("#ytp-caption-window-container").evaluate(el => getComputedStyle(el).visibility), "visible");
   } finally {
     await browser.close();
@@ -133,7 +144,7 @@ test("transcript fallback loads from rendered rows and retains them after transc
   try {
     const page = await fixture(browser, false);
     const panel = page.locator("#lt-youtube-typing");
-    assert.match(await panel.locator(".lt-yt-status").textContent(), /No caption data/);
+    assert.match(await panel.locator(".lt-yt-status").textContent(), /Waiting for YouTube|No captions received/);
     await page.evaluate(() => {
       document.body.insertAdjacentHTML("beforeend", '<div id="transcript"><ytd-transcript-segment-renderer><span class="segment-timestamp">0:01</span><span class="segment-text">Bonjour</span></ytd-transcript-segment-renderer><transcript-segment-view-model><span class="ytTranscriptSegmentViewModelTimestamp">0:04</span><span class="ytTranscriptSegmentViewModelText">Merci</span></transcript-segment-view-model></div>');
     });

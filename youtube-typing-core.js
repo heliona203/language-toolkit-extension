@@ -157,5 +157,19 @@
     }
   }
 
-  return { normalize, compare, parseTimestamp, buildCues, TypingSession };
+  // Calculate a centered stack, leaving room for the measured typing panel.
+  // All values are CSS pixels; the caller supplies the actual media aspect.
+  function practiceLayout(viewportWidth, viewportHeight, panelHeight, aspect = 16 / 9) {
+    const margin = viewportWidth < 500 || viewportHeight < 400 ? 8 : 12;
+    const gap = margin;
+    const width = Math.max(1, viewportWidth - 2 * margin);
+    const height = Math.max(1, viewportHeight - panelHeight - 2 * margin - gap);
+    const ratio = Number.isFinite(aspect) && aspect > 0 ? Math.min(3, Math.max(0.35, aspect)) : 16 / 9;
+    const videoWidth = Math.min(1280, width, height * ratio);
+    const videoHeight = videoWidth / ratio;
+    const top = Math.max(margin, (viewportHeight - (videoHeight + gap + panelHeight)) / 2);
+    return { videoWidth, videoHeight, videoTop: top, panelTop: top + videoHeight + gap };
+  }
+
+  return { normalize, compare, parseTimestamp, buildCues, TypingSession, practiceLayout };
 });
