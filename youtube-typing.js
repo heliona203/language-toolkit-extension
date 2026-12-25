@@ -1,14 +1,65 @@
-// YouTube-only content script. Works with caption data already exposed by the
-// browser/player or YouTube's own transcript UI; no network requests.
+// YouTube-only trainer. Reads native tracks, the passive page caption bridge,
+// or the rendered transcript UI; no extension-initiated caption requests.
 (() => {
   "use strict";
   const core = globalThis.LTYoutubeTypingCore;
   let active = null;
+  let captured = { videoId: null, tracks: [], selectedLanguage: "" };
+  const BRIDGE_REQUEST = "LT_YT_CAPTIONS_REQUEST_V1";
+  const BRIDGE_RESPONSE = "LT_YT_CAPTIONS_V1";
 
   const getVideoId = () => location.pathname === "/watch"
     ? new URLSearchParams(location.search).get("v") : null;
   const getVideo = () => document.querySelector("#movie_player video.html5-main-video") || document.querySelector("#movie_player video");
   const isAd = () => Boolean(document.querySelector("#movie_player.ad-showing, #movie_player.ad-interrupting"));
+
+  function requestCaptionSnapshot() {
+    const videoId = getVideoId();
+    if (videoId) window.postMessage({ type: BRIDGE_REQUEST, videoId }, location.origin);
+  }
+
+  window.addEventListener("message", event => {
+    const data = event.data;
+    if (event.source !== window || event.origin !== location.origin ||
+        data?.type !== BRIDGE_RESPONSE || data.videoId !== getVideoId() || !Array.isArray(data.tracks)) return;
+    // The page world is untrusted. Accept only bounded, plain caption rows.
+    const tracks = data.tracks.slice(0, 3).flatMap(track => {
+      if (!track || !["timedtext", "transcript"].includes(track.kind) || !Array.isArray(track.rows)) return [];
+      const rows = track.rows.slice(0, 20000).flatMap(row => {
+        if (!row || typeof row.text !== "string" || !Number.isFinite(row.start) || row.start < 0) return [];
+        return [{ start: row.start, end: Number.isFinite(row.end) ? row.end : null, text: row.text.slice(0, 4000) }];
+      });
+      return rows.length ? [{ kind: track.kind, language: typeof track.language === "string" ? track.language.slice(0, 40) : "", sourceLanguage: typeof track.sourceLanguage === "string" ? track.sourceLanguage.slice(0, 40) : "", rows }] : [];
+    });
+    captured = { videoId: data.videoId, tracks,
+      selectedLanguage: typeof data.selectedLanguage === "string" ? data.selectedLanguage.slice(0, 40) : "" };
+    if (active && !active.session && !isAd()) active.tryLoad();
+  });
+
+  function capturedCues(video) {
+    if (captured.videoId !== getVideoId()) return null;
+    const tracks = captured.tracks;
+    // Prefer the currently selected language where the player exposes it;
+    // otherwise prefer the latest native timedtext response.
+    const timed = tracks.filter(track => track.kind === "timedtext");
+    const selected = captured.selectedLanguage;
+    const sameLanguage = (a, b) => a && b && a.toLowerCase().split("-")[0] === b.toLowerCase().split("-")[0];
+    const matching = selected ? timed.filter(track => sameLanguage(track.language, selected) || sameLanguage(track.sourceLanguage, selected)) : timed;
+    const candidates = [...matching, ...tracks.filter(track => track.kind === "transcript")];
+    // Some versions report the source language rather than the translated
+    // language. A single observed native track is still usable, with its
+    // actual captured language clearly indicated in the source label.
+    if (!candidates.length && timed.length === 1) candidates.push(timed[0]);
+    for (const track of candidates) {
+      const cues = core.buildCues(track.rows, video.duration);
+      if (!cues.length) continue;
+      const exact = track.rows.every(row => row.end != null);
+      const label = track.kind === "timedtext" ? "YouTube timed captions" : "YouTube transcript response";
+      return { cues, label: label + (track.language ? " · " + track.language : "") +
+        (exact ? "" : " · approximate boundaries") };
+    }
+    return null;
+  }
 
   function nativeCues(video) {
     for (const track of Array.from(video.textTracks || [])) {
@@ -28,12 +79,20 @@
     // Support legacy Polymer and newer view-model layouts. Reading rendered
     // rows avoids depending on undocumented timedtext/network endpoints.
     const nodes = document.querySelectorAll(
-      "ytd-transcript-segment-renderer, transcript-segment-view-model, yt-transcript-segment-view-model, .ytTranscriptSegmentViewModel"
+      "ytd-transcript-segment-renderer, transcript-segment-view-model, yt-transcript-segment-view-model, .ytTranscriptSegmentViewModel, .transcript-segment-view-model-wiz"
     );
     const rows = Array.from(nodes, node => {
-      const stamp = node.querySelector(".segment-timestamp, .ytTranscriptSegmentViewModelTimestamp, [class*='transcript-segment-view-model-wiz__timestamp']");
-      const caption = node.querySelector(".segment-text, .ytTranscriptSegmentViewModelText, [class*='transcript-segment-view-model-wiz__text']");
-      return { start: core.parseTimestamp(stamp?.textContent), text: caption?.textContent || "" };
+      const stamp = node.querySelector(".segment-timestamp, .ytTranscriptSegmentViewModelTimestamp, [class*='timestamp'], [class*='Timestamp']");
+      const caption = node.querySelector(".segment-text, .ytTranscriptSegmentViewModelText, [class*='transcript-segment-view-model-wiz__text'], [class*='SegmentText']");
+      const time = stamp?.textContent?.match(/\d+:\d{2}(?::\d{2})?(?:\.\d+)?/)?.[0];
+      // Some view-model revisions have no dedicated text class.
+      let text = caption?.textContent || "";
+      if (!text && stamp) {
+        const copy = node.cloneNode(true);
+        copy.querySelector(".segment-timestamp, .ytTranscriptSegmentViewModelTimestamp, [class*='timestamp'], [class*='Timestamp']")?.remove();
+        text = copy.textContent || "";
+      }
+      return { start: core.parseTimestamp(time), text };
     });
     // Do not infer the final cue's end if the media has no finite duration.
     if (!Number.isFinite(video.duration)) return null;
@@ -73,6 +132,12 @@
       this.revealed = false;
       this.wasAd = isAd();
       this.lastAttempt = null;
+      this.compact = true;
+      this.player = video.closest("#movie_player");
+      this.nextCaptionPoll = 0;
+      this.captionWaitUntil = 0;
+      this.returnToCompactOnLoad = false;
+      this.ccTimer = null;
       this.abort = new AbortController();
       this.buildPanel(anchor);
       const signal = this.abort.signal;
@@ -87,6 +152,13 @@
         this.tick();
       }, { signal });
       document.addEventListener("keydown", event => this.onHotkey(event), { capture: true, signal });
+      window.addEventListener("resize", () => this.updateLayout(), { signal });
+      video.addEventListener("loadedmetadata", () => this.updateLayout(), { signal });
+      video.addEventListener("resize", () => this.updateLayout(), { signal });
+      document.addEventListener("fullscreenchange", () => this.updateLayout(), { signal });
+      this.panelObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => this.updateLayout()) : null;
+      this.panelObserver?.observe(this.panel);
+      this.updateLayout();
       this.load();
       this.frame = requestAnimationFrame(() => this.loop());
     }
@@ -99,7 +171,12 @@
       const header = make("div", "lt-yt-header");
       header.append(make("h2", "", "Caption typing"));
       this.source = make("span", "lt-yt-source", "No captions loaded");
-      header.append(this.source, button("Close", () => this.close()));
+      this.layoutButton = button("Show full page", () => {
+        this.returnToCompactOnLoad = false;
+        this.compact = !this.compact;
+        this.updateLayout();
+      });
+      header.append(this.source, this.layoutButton, button("Close", () => this.close()));
       panel.append(header);
 
       this.status = make("div", "lt-yt-status");
@@ -139,14 +216,15 @@
         this.render();
         this.input.focus();
       });
-      this.loadButton = button("Load / reload captions", () => this.load());
+      this.loadButton = button("Load / reload captions", () => this.load(true));
+      this.openTranscriptButton = button("Show transcript", () => this.openTranscript());
       const label = make("label", "lt-yt-hide");
       this.hide = make("input");
       this.hide.type = "checkbox";
       this.hide.checked = true;
       this.hide.addEventListener("change", () => this.updateCaptionVisibility());
       label.append(this.hide, document.createTextNode(" Hide on-video captions"));
-      controls.append(this.retryButton, this.revealButton, this.loadButton, label);
+      controls.append(this.retryButton, this.revealButton, this.loadButton, this.openTranscriptButton, label);
       panel.append(controls);
 
       this.help = make("p", "lt-yt-help");
@@ -156,20 +234,40 @@
       this.render();
     }
 
-    load() {
-      if (isAd()) {
-        this.render();
+    updateLayout() {
+      const focused = this.compact && !document.fullscreenElement && this.panel.isConnected;
+      const root = document.documentElement;
+      root.classList.toggle("lt-yt-practice", focused);
+      this.player?.classList.toggle("lt-yt-practice-player", focused);
+      this.layoutButton.textContent = this.compact ? "Show full page" : "Compact view";
+      if (!focused) {
+        for (const key of ["video-width", "video-height", "video-top", "panel-top"]) {
+          root.style.removeProperty("--lt-yt-" + key);
+        }
         return;
       }
-      const data = nativeCues(this.video) || transcriptCues(this.video);
-      if (!data) {
-        // Retain a working snapshot if the user closed the transcript and
-        // accidentally clicked reload.
-        if (!this.session) this.source.textContent = "No captions loaded";
-        else this.source.textContent = this.sourceLabel + " (kept previous captions)";
-        this.render();
-        return;
+      const ratio = this.video.videoWidth && this.video.videoHeight ? this.video.videoWidth / this.video.videoHeight : 16 / 9;
+      const layout = core.practiceLayout(window.innerWidth, window.innerHeight, this.panel.getBoundingClientRect().height, ratio);
+      const values = { "video-width": layout.videoWidth, "video-height": layout.videoHeight,
+        "video-top": layout.videoTop, "panel-top": layout.panelTop };
+      for (const [key, value] of Object.entries(values)) {
+        root.style.setProperty("--lt-yt-" + key, value.toFixed(2) + "px");
       }
+    }
+
+    load(refresh = false) {
+      if (isAd()) { this.render(); return; }
+      this.captionWaitUntil = Date.now() + 6000;
+      requestCaptionSnapshot();
+      if (this.tryLoad()) return;
+      this.ensureNativeCaptions(refresh);
+      this.render();
+    }
+
+    tryLoad() {
+      if (isAd() || getVideoId() !== this.videoId) return false;
+      const data = nativeCues(this.video) || capturedCues(this.video) || transcriptCues(this.video);
+      if (!data) return false;
       this.session = new core.TypingSession(data.cues, this.accentMode);
       this.session.reset(this.video.currentTime);
       this.sourceLabel = data.label;
@@ -177,9 +275,55 @@
       this.internalSeek = null;
       this.composing = false;
       this.lastAttempt = null;
+      this.captionWaitUntil = 0;
+      if (this.returnToCompactOnLoad) {
+        this.returnToCompactOnLoad = false;
+        this.compact = true;
+        this.updateLayout();
+      }
       this.updateCaptionVisibility();
       this.tick();
       this.input.focus();
+      return true;
+    }
+
+    ensureNativeCaptions(refresh) {
+      const cc = this.player?.querySelector(".ytp-subtitles-button");
+      if (!cc || cc.disabled || cc.getAttribute("aria-disabled") === "true") return;
+      if (cc.getAttribute("aria-pressed") === "false") { cc.click(); return; }
+      // When already on but no capture was available, an explicit Reload
+      // asks the native player to reload its existing selected caption track.
+      if (refresh && cc.getAttribute("aria-pressed") === "true") {
+        cc.click();
+        clearTimeout(this.ccTimer);
+        this.ccTimer = setTimeout(() => {
+          this.ccTimer = null;
+          if (this.panel.isConnected && getVideoId() === this.videoId && cc.getAttribute("aria-pressed") === "false") cc.click();
+        }, 180);
+      }
+    }
+
+    openTranscript() {
+      this.returnToCompactOnLoad = this.compact;
+      this.compact = false;
+      this.updateLayout();
+      // Prefer YouTube's own accessible transcript button; if the description
+      // is collapsed, expand it first. No hidden API or network request.
+      const find = () => Array.from(document.querySelectorAll("ytd-video-description-transcript-section-renderer button, button[aria-label='Show transcript']"))
+        .find(btn => !btn.disabled && btn.getClientRects().length);
+      const clickTranscript = () => {
+        const btn = find();
+        if (!btn) return false;
+        btn.click();
+        return true;
+      };
+      if (!clickTranscript()) {
+        document.querySelector("#description-inline-expander #expand, ytd-text-inline-expander #expand")?.click();
+        setTimeout(() => { if (this.panel.isConnected) clickTranscript(); }, 350);
+      }
+      this.captionWaitUntil = Date.now() + 6000;
+      requestCaptionSnapshot();
+      this.render();
     }
 
     updateCaptionVisibility() {
@@ -191,6 +335,10 @@
       if (getVideoId() !== this.videoId || getVideo() !== this.video || !this.panel.isConnected) {
         this.close();
         return;
+      }
+      if (!this.session && !isAd() && Date.now() >= this.nextCaptionPoll) {
+        this.nextCaptionPoll = Date.now() + 500;
+        this.tryLoad();
       }
       this.tick();
       this.frame = requestAnimationFrame(() => this.loop());
@@ -277,6 +425,8 @@
       this.retryButton.disabled = !cue || ad;
       this.revealButton.disabled = !cue || ad;
       this.loadButton.disabled = ad;
+      this.openTranscriptButton.hidden = Boolean(session);
+      this.openTranscriptButton.disabled = ad;
       this.answer.hidden = !cue || ad || !this.revealed;
       const answer = this.revealed && cue && !ad ? cue.text : "";
       if (this.answer.textContent !== answer) this.answer.textContent = answer;
@@ -285,7 +435,9 @@
 
       let message;
       if (ad) message = "Practice suspended during the ad.";
-      else if (!session) message = "No caption data available yet.";
+      else if (!session) message = Date.now() < this.captionWaitUntil
+        ? "Waiting for YouTube’s caption data…"
+        : "No captions received. Reload captions or open the transcript.";
       else if (!cue) message = session.next >= session.cues.length ? "All available captions finished." : "Waiting for the next caption…";
       else {
         const line = "Line " + (session.index + 1) + " / " + session.cues.length + " · ";
@@ -297,7 +449,7 @@
       }
       if (this.status.textContent !== message) this.status.textContent = message;
       const help = !session
-        ? "Turn on CC, or open YouTube’s Show transcript panel (expand the video description if needed), select the desired language, then click Load / reload captions."
+        ? "Choose the caption language with YouTube’s CC controls. If loading fails, use Show transcript (or switch to the full page and open it manually). Caption data is detected automatically."
         : "Punctuation and capitalization are ignored. Accents: " + this.accentMode + ". You can close YouTube’s transcript after loading. Replay clears the current attempt.";
       if (this.help.textContent !== help) this.help.textContent = help;
     }
@@ -305,6 +457,14 @@
     close() {
       this.abort.abort();
       cancelAnimationFrame(this.frame);
+      if (this.ccTimer != null) {
+        clearTimeout(this.ccTimer);
+        const cc = this.player?.querySelector(".ytp-subtitles-button");
+        if (this.panel.isConnected && getVideoId() === this.videoId && cc?.getAttribute("aria-pressed") === "false") cc.click();
+      }
+      this.panelObserver?.disconnect();
+      this.compact = false;
+      this.updateLayout();
       this.panel.remove();
       document.documentElement.classList.remove("lt-yt-hide-captions");
       if (active === this) active = null;
@@ -337,5 +497,9 @@
 
   // YouTube changes videos without a full page reload. Tear down before
   // the new video's transcript/player can be confused with the old one.
-  document.addEventListener("yt-navigate-start", () => active?.close());
+  document.addEventListener("yt-navigate-start", () => {
+    active?.close();
+    captured = { videoId: null, tracks: [], selectedLanguage: "" };
+  });
+  requestCaptionSnapshot();
 })();

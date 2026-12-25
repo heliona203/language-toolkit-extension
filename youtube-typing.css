@@ -54,3 +54,65 @@
 html.lt-yt-hide-captions #movie_player #ytp-caption-window-container,
 html.lt-yt-hide-captions #movie_player .ytp-caption-window-container { visibility: hidden !important; }
 html.lt-yt-hide-captions #movie_player video::cue { color: transparent; background-color: transparent; text-shadow: none; }
+
+/* Compact mode uses the actual native player without moving it in the DOM.
+   Visibility and dimensions are fully restored when the practice view closes. */
+html.lt-yt-practice {
+  overflow: hidden !important;
+  background: var(--yt-spec-base-background, #0f0f0f) !important;
+}
+html.lt-yt-practice body {
+  overflow: hidden !important;
+  visibility: hidden !important;
+}
+html.lt-yt-practice #movie_player.lt-yt-practice-player {
+  visibility: visible !important;
+  display: block !important;
+  position: fixed !important;
+  top: var(--lt-yt-video-top, 12px) !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translateX(-50%) !important;
+  width: var(--lt-yt-video-width, min(95vw, 900px)) !important;
+  height: var(--lt-yt-video-height, 50vh) !important;
+  margin: 0 !important;
+  border-radius: 10px;
+  z-index: 2147483645 !important;
+  background: #000;
+}
+html.lt-yt-practice #movie_player.lt-yt-practice-player .html5-video-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+html.lt-yt-practice #movie_player.lt-yt-practice-player video.html5-main-video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+html.lt-yt-practice #movie_player.lt-yt-practice-player .ytp-chrome-bottom {
+  width: calc(100% - 24px) !important;
+  left: 12px !important;
+}
+html.lt-yt-practice #lt-youtube-typing {
+  visibility: visible !important;
+  position: fixed !important;
+  top: var(--lt-yt-panel-top, auto) !important;
+  bottom: auto;
+  left: 50% !important;
+  transform: translateX(-50%);
+  width: min(960px, calc(100vw - 24px));
+  max-height: 46dvh;
+  overflow-y: auto;
+  margin: 0 !important;
+  z-index: 2147483646 !important;
+}
+@media (max-height: 450px) {
+  html.lt-yt-practice #lt-youtube-typing {
+    max-height: 55dvh;
+    padding: 8px 12px;
+  }
+  html.lt-yt-practice #lt-youtube-typing .lt-yt-input { min-height: 48px; }
+}

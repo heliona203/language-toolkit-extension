@@ -58,6 +58,18 @@
         "https://youtube.com/*"
       ],
       "js": [
+        "youtube-caption-parser.js",
+        "youtube-caption-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://youtube.com/*"
+      ],
+      "js": [
         "youtube-typing-core.js",
         "youtube-typing.js"
       ],
