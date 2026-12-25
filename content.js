@@ -95,6 +95,10 @@
   });
 
   function activatePage(settings) {
+    if (document.getElementById("lt-youtube-typing")) {
+      showToast("Close caption typing before starting cloze practice.");
+      return;
+    }
     if (settings.mode === "normal") {
       applyCloze(settings, { includeUserSelections: false, includeExtra: true });
       return;
@@ -112,6 +116,10 @@
   }
 
   function makeClozeFromCurrentState(settings) {
+    if (document.getElementById("lt-youtube-typing")) {
+      showToast("Close caption typing before starting cloze practice.");
+      return;
+    }
     if (settings.mode === "normal") {
       applyCloze(settings, { includeUserSelections: false, includeExtra: true });
       return;
@@ -151,7 +159,7 @@
           ]);
 
           if (blockedTags.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-          if (parent.closest(".cloze-selectable-word, .cloze-wrapper, #inline-cloze-floating-button, #inline-cloze-toast")) return NodeFilter.FILTER_REJECT;
+          if (parent.closest(".cloze-selectable-word, .cloze-wrapper, #inline-cloze-floating-button, #inline-cloze-toast, #lt-youtube-typing")) return NodeFilter.FILTER_REJECT;
           if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
 
           return NodeFilter.FILTER_ACCEPT;
@@ -199,6 +207,10 @@
   }
 
   function applyCloze(settings, options) {
+    if (document.getElementById("lt-youtube-typing")) {
+      showToast("Close caption typing before starting cloze practice.");
+      return;
+    }
     if (!originalBodyHTML) {
       originalBodyHTML = document.body.innerHTML;
     }
@@ -259,7 +271,7 @@
           ]);
 
           if (blockedTags.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-          if (parent.closest(".cloze-wrapper, #inline-cloze-floating-button, #inline-cloze-toast")) return NodeFilter.FILTER_REJECT;
+          if (parent.closest(".cloze-wrapper, #inline-cloze-floating-button, #inline-cloze-toast, #lt-youtube-typing")) return NodeFilter.FILTER_REJECT;
           if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
 
           return NodeFilter.FILTER_ACCEPT;
@@ -568,6 +580,10 @@
   }
 
   function clearCloze() {
+    if (document.getElementById("lt-youtube-typing")) {
+      showToast("Close caption typing before restoring the page.");
+      return;
+    }
     selectionMode = false;
     hideFloatingButton();
     hideToast();
@@ -713,7 +729,7 @@
 
   function updateHoverCaptureHighlightAt(x, y, target) {
     const el = target || document.elementFromPoint(x, y);
-    if (el && el.closest("#lt-hover-capture-panel, #lt-hover-capture-outline, #inline-cloze-toast, #inline-cloze-floating-button")) {
+    if (el && el.closest("#lt-hover-capture-panel, #lt-hover-capture-outline, #inline-cloze-toast, #inline-cloze-floating-button, #lt-youtube-typing")) {
       clearHoverCaptureHighlight();
       return;
     }
@@ -795,7 +811,7 @@
           ]);
 
           if (blockedTags.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-          if (parent.closest("#lt-hover-capture-panel, #lt-hover-capture-outline, #inline-cloze-toast, #inline-cloze-floating-button")) {
+          if (parent.closest("#lt-hover-capture-panel, #lt-hover-capture-outline, #inline-cloze-toast, #inline-cloze-floating-button, #lt-youtube-typing")) {
             return NodeFilter.FILTER_REJECT;
           }
           if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
@@ -877,7 +893,7 @@
 
     const parent = node.parentElement;
     if (!parent || !isVisible(parent)) return null;
-    if (parent.closest("#lt-hover-capture-panel, #lt-hover-capture-outline, #inline-cloze-toast, #inline-cloze-floating-button")) return null;
+    if (parent.closest("#lt-hover-capture-panel, #lt-hover-capture-outline, #inline-cloze-toast, #inline-cloze-floating-button, #lt-youtube-typing")) return null;
 
     const block = getHoverCaptureBlock(node);
     const { nodes, text } = getHoverCaptureBlockInfo(block);
