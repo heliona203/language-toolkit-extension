@@ -140,3 +140,13 @@ html.lt-yt-freeze-caption #movie_player video::cue { color: transparent; backgro
   z-index: 30;
 }
 #movie_player .lt-yt-frozen-caption[hidden] { display: none !important; }
+
+#lt-youtube-typing .lt-yt-header h2 { flex: 1; }
+#lt-youtube-typing .lt-yt-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid #8885; margin-top: 10px; padding-top: 10px; }
+#lt-youtube-typing .lt-yt-options .lt-yt-help { flex-basis: 100%; }
+#lt-youtube-typing .lt-yt-feedback { white-space: pre-wrap; overflow-wrap: anywhere; font: 18px/1.4 Arial,sans-serif; margin: 0 0 8px; }
+#lt-youtube-typing .lt-yt-char-correct { color: #238447; }
+#lt-youtube-typing .lt-yt-char-accent { background: #ffe08a; color: #664500; }
+#lt-youtube-typing .lt-yt-char-wrong { background: #ffd0d0; color: #9b2020; }
+#lt-youtube-typing .lt-yt-char-missing { border-left: 3px solid #d54242; }
+#lt-youtube-typing .lt-yt-input.lt-yt-wrong { border: 1px solid var(--yt-spec-10-percent-layer, #aaa); }

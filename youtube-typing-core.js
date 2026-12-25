@@ -24,6 +24,39 @@
     return target.startsWith(actual) ? "prefix" : "wrong";
   }
 
+  // Align graphemes against the best matching target prefix, so one typo
+  // does not turn all subsequent letters red. Ignore editorial punctuation.
+  function feedback(typed, expected) {
+    const split = value => Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(value), x => x.segment);
+    const raw = split(typed);
+    const a = raw.map((text, i) => ({text, i, key: normalize(text)}))
+      .filter(x => x.key || /\s/u.test(x.text));
+    const b = split(expected).map(text => ({text, key: normalize(text)}))
+      .filter(x => x.key || /\s/u.test(x.text));
+    const colors = raw.map(text => ({text, kind:"neutral"}));
+    if (a.length * b.length > 1000000) return colors;
+    const d = Array.from({length:a.length+1}, () => new Uint32Array(b.length+1));
+    for(let i=0;i<=a.length;i++) d[i][0]=i;
+    for(let j=0;j<=b.length;j++) d[0][j]=j;
+    for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++)
+      d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+Number(a[i-1].key!==b[j-1].key));
+    let i=a.length,j=0;
+    for(let k=1;k<=b.length;k++) if(d[i][k]<=d[i][j]) j=k;
+    while(i || j) {
+      if(i && j && d[i][j]===d[i-1][j-1]+Number(a[i-1].key!==b[j-1].key)) {
+        const x=a[--i],y=b[--j];
+        colors[x.i].kind=x.key!==y.key?"wrong":normalize(x.text,"strict")!==normalize(y.text,"strict")?"accent":"correct";
+      } else if(i && d[i][j]===d[i-1][j]+1) {
+        colors[a[--i].i].kind="wrong";
+      } else {
+        j--;
+        // Mark the next typed grapheme at an omitted-character boundary.
+        if(i<a.length) colors[a[i].i].missing=true;
+      }
+    }
+    return colors;
+  }
+
   function parseTimestamp(text) {
     const value = String(text ?? "").trim();
     if (!/^\d+:\d{2}(?::\d{2})?(?:\.\d+)?$/.test(value)) return NaN;
@@ -85,6 +118,7 @@
       this.result = "prefix";
       this.hold = null;
       this.resume = false;
+      this.replaying = false;
       this.attempt = (this.attempt || 0) + 1;
       this.selectAt(time);
     }
@@ -98,6 +132,7 @@
       this.result = "prefix";
       this.hold = null;
       this.resume = false;
+      this.replaying = false;
       this.attempt++;
     }
 
@@ -111,6 +146,10 @@
       if (!this.cue) this.selectAt(time);
       if (!this.cue) return {};
       if (time < this.cue.end) return {};
+      if (this.result === "complete" && this.autoReplay && !this.replaying && playing) {
+        this.replaying = true;
+        return { seek: this.cue.start, play: true };
+      }
       if (this.result !== "complete" && this.result !== "skipped") {
         this.hold = "boundary";
         this.resume = playing;
@@ -141,6 +180,10 @@
         const play = this.resume;
         this.hold = null;
         this.resume = false;
+        if (this.autoReplay && play) {
+          this.replaying = true;
+          return { seek: this.cue.start, play: true };
+        }
         return { play };
       }
       return {};
@@ -165,6 +208,7 @@
       this.result = "prefix";
       this.hold = null;
       this.resume = false;
+      this.replaying = false;
       this.attempt++;
       return { seek: this.cue.start, play: true };
     }
@@ -184,5 +228,5 @@
     return { videoWidth, videoHeight, videoTop: top, panelTop: top + videoHeight + gap };
   }
 
-  return { normalize, compare, parseTimestamp, buildCues, TypingSession, practiceLayout };
+  return { normalize, compare, feedback, parseTimestamp, buildCues, TypingSession, practiceLayout };
 });
