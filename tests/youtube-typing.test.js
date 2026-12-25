@@ -136,3 +136,42 @@ test("invalid rows cannot create unbounded or zero-length exercises", () => {
   assert.deepEqual(buildCues([{ start: 4, text: "A" }], 4), []);
   assert.deepEqual(buildCues([{ start: NaN, end: 4, text: "A" }], 9), []);
 });
+
+test("manual play skips a boundary hold and selects the next caption", () => {
+  const s = makeSession();
+  s.reset(1);
+  s.tick(3, true);
+  s.manualPlay(3);
+  assert.equal(s.cue, cues[1]);
+  assert.deepEqual(s.tick(3, true), {});
+});
+test("manual play skips a mismatch until the next caption; replay remains available", () => {
+  const s = makeSession();
+  s.reset(1);
+  s.type("wrong", true);
+  s.manualPlay(2);
+  assert.equal(s.result, "skipped");
+  assert.deepEqual(s.tick(2, true), {});
+  assert.deepEqual(s.replay(), { seek: 1, play: true });
+  s.type("wrong", true);
+  s.manualPlay(2);
+  assert.deepEqual(s.tick(3, true), {});
+  assert.equal(s.cue, cues[1]);
+});
+test("manual seek abandons an unfinished caption in either direction", () => {
+  const s = makeSession();
+  s.reset(1);
+  s.type("bon", true);
+  s.reset(8);
+  assert.equal(s.cue, cues[2]);
+  assert.equal(s.typed, "");
+  s.reset(2);
+  assert.equal(s.cue, cues[0]);
+});
+test("manual pause cancels trainer auto-resume", () => {
+  const s = makeSession();
+  s.reset(1);
+  s.type("wrong", true);
+  s.manualPause();
+  assert.deepEqual(s.type("bonjour mes amis", false), { play: false });
+});
