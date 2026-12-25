@@ -193,7 +193,7 @@
         this.compact = !this.compact;
         this.updateLayout();
       });
-      const optionsButton = button("Options", () => window.open(chrome.runtime.getURL("options.html") + "#youtubeTyping", "_blank", "noopener"));
+      const optionsButton = button("Options", () => chrome.runtime.sendMessage({type:"OPEN_YOUTUBE_TYPING_OPTIONS"}));
       header.append(optionsButton, button("Close", () => this.close()));
       panel.append(header);
 
