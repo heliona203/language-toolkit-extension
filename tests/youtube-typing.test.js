@@ -175,3 +175,22 @@ test("manual pause cancels trainer auto-resume", () => {
   s.manualPause();
   assert.deepEqual(s.type("bonjour mes amis", false), { play: false });
 });
+
+test("optional replay retains completed input and advances after one replay", () => {
+  const s = makeSession();
+  s.autoReplay = true;
+  s.reset(1);
+  s.type("bonjour mes amis", true);
+  assert.deepEqual(s.tick(3, true), {seek:1, play:true});
+  assert.equal(s.typed, "bonjour mes amis");
+  assert.deepEqual(s.tick(2, true), {});
+  assert.deepEqual(s.tick(3, true), {});
+  assert.equal(s.cue, cues[1]);
+});
+test("aligned feedback distinguishes accents and does not cascade a typo", () => {
+  const {feedback} = require("../youtube-typing-core");
+  assert.equal(feedback("cafe", "café").at(-1).kind, "accent");
+  const result = feedback("hxllo", "hello");
+  assert.equal(result[1].kind, "wrong");
+  assert.equal(result[4].kind, "correct");
+});
