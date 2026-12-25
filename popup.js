@@ -80,3 +80,33 @@ document.getElementById("options").addEventListener("click", () => chrome.runtim
 getSettings().then(settings => {
   document.getElementById("modeLabel").textContent = `Current cloze mode: ${modeName(settings.mode)}`;
 });
+
+// Only show the trainer on regular YouTube watch pages.
+chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+  try {
+    const url = new URL(tab?.url || "");
+    document.getElementById("youtubeTypingSection").hidden =
+      !["www.youtube.com", "youtube.com"].includes(url.hostname) ||
+      url.pathname !== "/watch" || !url.searchParams.has("v");
+  } catch {
+    // No accessible active URL.
+  }
+});
+
+document.getElementById("youtubeTyping").addEventListener("click", async () => {
+  const status = document.getElementById("status");
+  try {
+    const settings = await getSettings();
+    const result = await sendToActiveTab({
+      type: "START_YOUTUBE_TYPING",
+      accentMode: settings.accentMode
+    });
+    if (!result?.ok) {
+      status.textContent = result?.error || "Open a YouTube watch page first.";
+      return;
+    }
+    window.close();
+  } catch {
+    status.textContent = "Reload the YouTube tab after updating the extension, then try again.";
+  }
+});

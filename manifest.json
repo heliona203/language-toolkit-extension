@@ -54,6 +54,20 @@
     },
     {
       "matches": [
+        "https://www.youtube.com/*",
+        "https://youtube.com/*"
+      ],
+      "js": [
+        "youtube-typing-core.js",
+        "youtube-typing.js"
+      ],
+      "css": [
+        "youtube-typing.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://heliona203.github.io/language-toolkit-extension/*"
       ],
       "js": [
