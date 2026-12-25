@@ -20,6 +20,10 @@ let lookupSitesState = DEFAULTS.lookupSites.map(site => ({ ...site }));
 
 async function load() {
   const settings = await chrome.storage.sync.get(DEFAULTS);
+  const {youtubeTypingPreferences: prefs = {}} = await chrome.storage.local.get("youtubeTypingPreferences");
+  document.getElementById("ytShowCaptions").checked = prefs.hide !== true;
+  document.getElementById("ytAutoReplay").checked = prefs.autoReplay === true;
+  document.getElementById("ytCompact").checked = prefs.compact !== false;
   document.querySelector(`input[name="mode"][value="${settings.mode}"]`).checked = true;
   document.getElementById("lang").value = settings.lang;
   document.getElementById("lookupSourceLang").value = settings.lookupSourceLang;
@@ -264,6 +268,7 @@ async function save() {
     settingsUpdatedAt: new Date().toISOString()
   };
   await chrome.storage.sync.set(settings);
+  await chrome.storage.local.set({youtubeTypingPreferences: {hide: !document.getElementById("ytShowCaptions").checked, autoReplay: document.getElementById("ytAutoReplay").checked, compact: document.getElementById("ytCompact").checked}});
   document.getElementById("status").textContent = "Saved.";
 }
 

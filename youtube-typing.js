@@ -193,7 +193,7 @@
         this.compact = !this.compact;
         this.updateLayout();
       });
-      const optionsButton = button("Options", () => { this.options.hidden = !this.options.hidden; this.updateLayout(); });
+      const optionsButton = button("Options", () => chrome.runtime.sendMessage({type:"OPEN_YOUTUBE_TYPING_OPTIONS"}));
       header.append(optionsButton, button("Close", () => this.close()));
       panel.append(header);
 
@@ -239,41 +239,34 @@
       });
       this.loadButton = button("Load / reload captions", () => this.load(true));
       this.openTranscriptButton = button("Show transcript", () => this.openTranscript());
-      const label = make("label", "lt-yt-hide");
-      this.hide = make("input");
-      this.hide.type = "checkbox";
-      this.hide.checked = false;
-      this.hide.addEventListener("change", () => { this.updateCaptionVisibility(); this.savePreferences(); });
-      label.append(this.hide, document.createTextNode(" Hide on-video captions"));
-      controls.append(this.retryButton);
+      this.hide = {checked: false};
+      this.autoReplay = {checked: false};
+      controls.append(this.retryButton, this.layoutButton, this.revealButton);
       panel.append(controls);
-      this.options = make("div", "lt-yt-options");
-      this.options.hidden = true;
-      const replayLabel = make("label", "lt-yt-hide");
-      this.autoReplay = make("input");
-      this.autoReplay.type = "checkbox";
-      this.autoReplay.addEventListener("change", () => { if (this.session) this.session.autoReplay = this.autoReplay.checked; this.savePreferences(); });
-      replayLabel.append(this.autoReplay, document.createTextNode(" Replay completed captions once"));
-      this.options.append(label, replayLabel, this.layoutButton, this.revealButton, this.loadButton, this.openTranscriptButton, this.source);
-      panel.append(this.options);
-      chrome.storage.local.get("youtubeTypingPreferences", data => {
-        if (!this.panel.isConnected) return;
-        const prefs = data.youtubeTypingPreferences || {};
+      this.recovery = make("div", "lt-yt-controls");
+      this.recovery.append(this.loadButton, this.openTranscriptButton);
+      panel.append(this.recovery);
+      this.help = make("p", "lt-yt-help");
+      this.help.hidden = true;
+      const applyPrefs = prefs => {
         this.hide.checked = prefs.hide === true;
         this.autoReplay.checked = prefs.autoReplay === true;
+        this.compact = prefs.compact !== false;
         if (this.session) this.session.autoReplay = this.autoReplay.checked;
+        this.updateLayout();
         this.render();
+      };
+      chrome.storage.local.get("youtubeTypingPreferences", data => {
+        if (this.panel.isConnected) applyPrefs(data.youtubeTypingPreferences || {});
       });
-
-      this.help = make("p", "lt-yt-help");
-      this.options.append(this.help);
+      const onPrefs = (changes, area) => {
+        if (area === "local" && changes.youtubeTypingPreferences) applyPrefs(changes.youtubeTypingPreferences.newValue || {});
+      };
+      chrome.storage.onChanged.addListener(onPrefs);
+      this.abort.signal.addEventListener("abort", () => chrome.storage.onChanged.removeListener(onPrefs), {once:true});
       if (before) element.before(panel);
       else element.after(panel);
       this.render();
-    }
-
-    savePreferences() {
-      chrome.storage.local.set({youtubeTypingPreferences: {hide: this.hide.checked, autoReplay: this.autoReplay.checked}});
     }
 
     updateLayout() {
@@ -520,7 +513,7 @@
       }
       if (this.status.textContent !== message) this.status.textContent = message;
       this.loadButton.hidden = false;
-      if (!session && Date.now() >= this.captionWaitUntil) this.options.hidden = false;
+      this.recovery.hidden = Boolean(session);
       const help = !session
         ? "Choose the caption language with YouTube’s CC controls. If loading fails, use Show transcript (or switch to the full page and open it manually). Caption data is detected automatically."
         : "Punctuation and capitalization are ignored. Accents: " + this.accentMode + ". You can close YouTube’s transcript after loading. Replay clears the current attempt.";

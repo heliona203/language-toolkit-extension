@@ -88,6 +88,10 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
+    if (message.type === "OPEN_YOUTUBE_TYPING_OPTIONS") {
+      await chrome.tabs.create({url: chrome.runtime.getURL("options.html") + "#youtubeTyping"});
+      return sendResponse({ok:true});
+    }
     if (message.type === "OPEN_LOOKUP_FOR_TERM") {
       const term = cleanTerm(message.term || "");
       if (!term) return sendResponse({ ok: false, error: "No term provided." });
