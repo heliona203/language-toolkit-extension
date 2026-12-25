@@ -116,3 +116,27 @@ html.lt-yt-practice #lt-youtube-typing {
   }
   html.lt-yt-practice #lt-youtube-typing .lt-yt-input { min-height: 48px; }
 }
+
+/* Freeze the trainer's held cue without moving the media clock or covering controls. */
+html.lt-yt-freeze-caption #movie_player #ytp-caption-window-container,
+html.lt-yt-freeze-caption #movie_player .ytp-caption-window-container { visibility: hidden !important; }
+html.lt-yt-freeze-caption #movie_player video::cue { color: transparent; background-color: transparent; text-shadow: none; }
+#movie_player .lt-yt-frozen-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  max-width: 86%;
+  width: max-content;
+  box-sizing: border-box;
+  padding: .15em .4em;
+  background: rgba(0,0,0,.82);
+  color: white;
+  font: 500 clamp(16px, 2.5vw, 28px)/1.35 Arial, sans-serif;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  z-index: 30;
+}
+#movie_player .lt-yt-frozen-caption[hidden] { display: none !important; }

@@ -136,6 +136,9 @@
       this.lastAttempt = null;
       this.compact = true;
       this.player = video.closest("#movie_player");
+      this.frozenCaption = make("div", "lt-yt-frozen-caption");
+      this.frozenCaption.hidden = true;
+      this.player?.append(this.frozenCaption);
       this.nextCaptionPoll = 0;
       this.captionWaitUntil = 0;
       this.returnToCompactOnLoad = false;
@@ -341,7 +344,16 @@
     }
 
     updateCaptionVisibility() {
-      document.documentElement.classList.toggle("lt-yt-hide-captions", Boolean(this.session && this.hide.checked));
+      const root = document.documentElement;
+      const hidden = Boolean(this.session && this.hide.checked);
+      const freeze = Boolean(this.frozenCaption.isConnected && !hidden && !isAd() &&
+        this.video.paused && (!this.video.seeking || this.internalSeek != null) &&
+        this.session?.hold && this.session.cue && this.session.result !== "complete");
+      root.classList.toggle("lt-yt-hide-captions", hidden);
+      root.classList.toggle("lt-yt-freeze-caption", freeze);
+      this.frozenCaption.hidden = !freeze;
+      const text = freeze ? this.session.cue.text : "";
+      if (this.frozenCaption.textContent !== text) this.frozenCaption.textContent = text;
     }
 
     loop() {
@@ -429,6 +441,7 @@
     }
 
     render() {
+      this.updateCaptionVisibility();
       const session = this.session;
       const cue = session?.cue;
       const ad = isAd();
@@ -487,7 +500,8 @@
       this.compact = false;
       this.updateLayout();
       this.panel.remove();
-      document.documentElement.classList.remove("lt-yt-hide-captions");
+      this.frozenCaption.remove();
+      document.documentElement.classList.remove("lt-yt-hide-captions", "lt-yt-freeze-caption");
       if (active === this) active = null;
       // Never change playback simply because the practice panel was closed.
     }
