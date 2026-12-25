@@ -193,7 +193,8 @@
         this.compact = !this.compact;
         this.updateLayout();
       });
-      header.append(this.source, this.layoutButton, button("Close", () => this.close()));
+      const optionsButton = button("Options", () => { this.options.hidden = !this.options.hidden; this.updateLayout(); });
+      header.append(optionsButton, button("Close", () => this.close()));
       panel.append(header);
 
       this.status = make("div", "lt-yt-status");
@@ -221,6 +222,9 @@
         this.input.addEventListener(name, event => event.stopPropagation());
       }
       panel.append(this.input);
+      this.feedback = make("div", "lt-yt-feedback");
+      this.feedback.setAttribute("aria-hidden", "true");
+      panel.append(this.feedback);
 
       this.answer = make("div", "lt-yt-answer");
       this.answer.hidden = true;
@@ -238,17 +242,38 @@
       const label = make("label", "lt-yt-hide");
       this.hide = make("input");
       this.hide.type = "checkbox";
-      this.hide.checked = true;
-      this.hide.addEventListener("change", () => this.updateCaptionVisibility());
+      this.hide.checked = false;
+      this.hide.addEventListener("change", () => { this.updateCaptionVisibility(); this.savePreferences(); });
       label.append(this.hide, document.createTextNode(" Hide on-video captions"));
-      controls.append(this.retryButton, this.revealButton, this.loadButton, this.openTranscriptButton, label);
+      controls.append(this.retryButton);
       panel.append(controls);
+      this.options = make("div", "lt-yt-options");
+      this.options.hidden = true;
+      const replayLabel = make("label", "lt-yt-hide");
+      this.autoReplay = make("input");
+      this.autoReplay.type = "checkbox";
+      this.autoReplay.addEventListener("change", () => { if (this.session) this.session.autoReplay = this.autoReplay.checked; this.savePreferences(); });
+      replayLabel.append(this.autoReplay, document.createTextNode(" Replay completed captions once"));
+      this.options.append(label, replayLabel, this.layoutButton, this.revealButton, this.loadButton, this.openTranscriptButton, this.source);
+      panel.append(this.options);
+      chrome.storage.local.get("youtubeTypingPreferences", data => {
+        if (!this.panel.isConnected) return;
+        const prefs = data.youtubeTypingPreferences || {};
+        this.hide.checked = prefs.hide === true;
+        this.autoReplay.checked = prefs.autoReplay === true;
+        if (this.session) this.session.autoReplay = this.autoReplay.checked;
+        this.render();
+      });
 
       this.help = make("p", "lt-yt-help");
-      panel.append(this.help);
+      this.options.append(this.help);
       if (before) element.before(panel);
       else element.after(panel);
       this.render();
+    }
+
+    savePreferences() {
+      chrome.storage.local.set({youtubeTypingPreferences: {hide: this.hide.checked, autoReplay: this.autoReplay.checked}});
     }
 
     updateLayout() {
@@ -286,6 +311,7 @@
       const data = nativeCues(this.video) || capturedCues(this.video) || transcriptCues(this.video);
       if (!data) return false;
       this.session = new core.TypingSession(data.cues, this.accentMode);
+      this.session.autoReplay = this.autoReplay.checked;
       this.session.reset(this.video.currentTime);
       this.sourceLabel = data.label;
       this.source.textContent = data.label;
@@ -451,6 +477,17 @@
         this.revealed = false;
         this.composing = false;
       }
+      const feedbackKey = JSON.stringify([cue?.text, this.input.value, ad]);
+      if (this.feedbackKey !== feedbackKey) {
+        this.feedbackKey = feedbackKey;
+        this.feedback.replaceChildren();
+        if (cue && !ad) for (const part of core.feedback(this.input.value, cue.text)) {
+          const span = make("span", "lt-yt-char-" + part.kind, part.text);
+          if (part.missing) span.classList.add("lt-yt-char-missing");
+          this.feedback.append(span);
+        }
+      }
+      this.feedback.hidden = !cue || ad || !this.input.value;
       this.input.readOnly = !cue || ad || ["complete", "skipped"].includes(session.result);
       this.input.classList.toggle("lt-yt-wrong", session?.result === "wrong");
       this.input.classList.toggle("lt-yt-correct", session?.result === "complete");
@@ -478,10 +515,12 @@
         else if (session.hold === "error") message = line + "Paused after mismatch — replay or finish this line.";
         else if (session.hold === "boundary") message = line + "Paused at end of line — finish typing or press Play to skip.";
         else if (session.result === "skipped") message = line + "Skipped — waiting for the next caption.";
-        else if (session.result === "complete") message = line + "Correct — waiting for the next caption.";
+        else if (session.result === "complete") message = line + (session.replaying ? "Correct · replaying" : "Correct");
         else message = line + (this.video.paused ? "Paused · type or press Play." : "Keep typing at the current playback speed.");
       }
       if (this.status.textContent !== message) this.status.textContent = message;
+      this.loadButton.hidden = false;
+      if (!session && Date.now() >= this.captionWaitUntil) this.options.hidden = false;
       const help = !session
         ? "Choose the caption language with YouTube’s CC controls. If loading fails, use Show transcript (or switch to the full page and open it manually). Caption data is detected automatically."
         : "Punctuation and capitalization are ignored. Accents: " + this.accentMode + ". You can close YouTube’s transcript after loading. Replay clears the current attempt.";
